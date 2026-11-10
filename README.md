@@ -2,7 +2,7 @@
 
 **AI-powered mock interview and job prep platform**
 
-**Live:** [prepninja-tawny.vercel.app](https://prepninja-tawny.vercel.app) (frontend; the scoring and AI routes need the backend in `backend/` running with your keys)
+**Live:** [prepninja-tawny.vercel.app](https://prepninja-tawny.vercel.app) · **API:** [prepninja-api.vercel.app](https://prepninja-api.vercel.app) (the `backend/` folder, deployed as a Vercel function)
 
 ![PrepNinja interview prep hub](.github/assets/screenshot.jpg)
 
