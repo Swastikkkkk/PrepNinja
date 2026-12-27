@@ -90,7 +90,7 @@ export default function Progress() {
           {state.badges.length > 0 && <div className="mt-4 flex flex-wrap gap-2">{state.badges.map((b) => <Badge key={b.id} tone="good"><Award /> {nice(b.topic)}</Badge>)}</div>}
           <div className="mt-6 space-y-4">
             {topics.map(([t, x]) => (
-              <div key={t} className="grid grid-cols-[8.5rem_1fr_3.6rem] items-center gap-4 text-sm">
+              <div key={t} className="grid grid-cols-[10rem_1fr_3.6rem] items-center gap-4 text-sm">
                 <span className="truncate">{nice(t)}</span>
                 <Bar value={x.ts ?? 0} tone={(x.ts ?? 0) >= state.mastery ? "bg-good" : "bg-white"} />
                 <span className="text-right tabular-nums text-muted-foreground">{x.ts === null ? "Not yet" : Math.round(x.ts * 100)}</span>
