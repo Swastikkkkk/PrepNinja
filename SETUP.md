@@ -14,7 +14,8 @@ Copy `backend/.env.example` to `backend/.env`. Only the first one is required.
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Keeps the recorded answers | Only transcripts and scores are kept |
 | `DEEPGRAM_API_KEY` | Speech to text | Nemotron transcribes, or Gemini if `GEMINI_API_KEY` is set |
 | `MURF_API_KEY` | Recorded interviewer voice | The browser's own voice |
-| `JUDGE0_URL`, `JUDGE0_KEY` | Your own Judge0 server, or Judge0 on RapidAPI | The public `ce.judge0.com` |
+| `JUDGE0_URL`, `JUDGE0_KEY` | Your own Judge0 server, or Judge0 on RapidAPI | The public `ce.judge0.com`, then `wandbox.org` when it is down |
+| `ADMIN_TOKEN` | Lets you read every recorded attempt at `/api/admin/attempts`, sent as the `x-admin-token` header | Nobody can read that list |
 | `SCORING_MODE` | `tuned`, `paper` or `bkt` | `tuned` |
 | `SUPABASE_URL`, `SUPABASE_KEY` | Stores attempts and profiles in a Supabase table named `pn_rows` | JSON files in `backend/` |
 | `FIREBASE_SERVICE_ACCOUNT` | Stores engine profiles in Firestore. A JSON string or a file path | Supabase or JSON files |
@@ -32,6 +33,7 @@ No API key belongs in the frontend. Every key stays on the backend.
 
 - **"AI is not configured on the server":** `NVIDIA_API_KEY` is missing from `backend/.env`. Add it and restart the backend.
 - **The page can't reach the API:** check that the backend is running on the address in `VITE_API_URL`.
+- **Code doesn't run:** open `/api/health/runner` on the backend. It runs a tiny program and shows the reason when that fails.
 - **No camera or microphone:** browsers allow them only on `localhost` or over HTTPS.
 
 `.env` files are in `.gitignore`. Never commit one.
