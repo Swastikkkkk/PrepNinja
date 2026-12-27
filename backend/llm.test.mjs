@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 process.env.NVIDIA_API_KEY = "test";
 process.env.NVIDIA_MODEL = "main";
 process.env.NVIDIA_BACKUP_MODELS = "second,third";
-const { chat, modelOrder } = await import("./llm.js");
+const { chat, modelOrder, parseModelJson } = await import("./llm.js");
 
 let calls, answers;
 const reply = (status, text) => new Response(status === 200 ? JSON.stringify({ choices: [{ message: { content: text } }] }) : text, { status });
@@ -29,4 +29,13 @@ test("stops at once when the key is refused", async () => {
   answers = { second: () => reply(401, "no"), third: () => reply(200, "never") };
   await assert.rejects(chat("hi"), /401/);
   assert.equal(calls.length, 1);
+});
+
+test("reads JSON with the mistakes models make", () => {
+  const broken = 'Here you go: {"questions": [{"text": "Line one\nline two", "reference": "print(\\"a\\\\n\\")\n\tre.match(\'\\d+\')", "tests": [{"stdin": "1 2",},],}]} done';
+  const q = parseModelJson(broken).questions[0];
+  assert.equal(q.text, "Line one\nline two");
+  assert.ok(q.reference.includes("\\d+") && q.reference.includes('"a\\n"'));
+  assert.equal(q.tests[0].stdin, "1 2");
+  assert.throws(() => parseModelJson("sorry"));
 });

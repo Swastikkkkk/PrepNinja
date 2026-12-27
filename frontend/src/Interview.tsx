@@ -133,8 +133,8 @@ export default function Interview() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ role: role, topics: topic })
         });
-        if (!response.ok) throw new Error(`Backend error: ${response.status} ${response.statusText}`);
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || `Backend error: ${response.status}`);
         const fetchedQuestions: Question[] = data.questions || [];
         if (fetchedQuestions.length === 0) throw new Error("No questions generated");
         console.log(`✅ Got ${fetchedQuestions.length} questions:`, fetchedQuestions);
@@ -181,7 +181,7 @@ export default function Interview() {
       if (faceCheckInterval.current) clearInterval(faceCheckInterval.current);
       if (ttsDelayTimer.current) clearTimeout(ttsDelayTimer.current);
       exitFullscreen();
-      navigate('/interview/set');
+      navigate('/interview-set');
     }
   }, [flags, navigate]);
 
@@ -586,8 +586,8 @@ export default function Interview() {
           <div className="text-center">
             <AlertTriangle className="w-12 h-12 text-destructive mx-auto mb-4" />
             <h1 className="text-2xl font-bold mb-2">Failed to Load Questions</h1>
-            <p className="text-muted-foreground mb-4">{questionsError || "No questions available. Make sure your backend server is running on port 5000."}</p>
-            <button onClick={() => navigate('/interview/set')} className="inline-flex items-center justify-center rounded-md text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90 h-10 px-6">
+            <p className="text-muted-foreground mb-4">{questionsError || "No questions came back. Try again."}</p>
+            <button onClick={() => navigate('/interview-set')} className="inline-flex items-center justify-center rounded-md text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90 h-10 px-6">
               Go Back
             </button>
           </div>

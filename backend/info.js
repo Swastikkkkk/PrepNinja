@@ -3,7 +3,7 @@ import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import { pathToFileURL } from "url";
-import { llmKeyMiddleware, requireKey, chat } from "./llm.js";
+import { llmKeyMiddleware, requireKey, chat, parseModelJson } from "./llm.js";
 dotenv.config();
 // Node 20+ has a global fetch.
 
@@ -90,35 +90,27 @@ Generate ONLY valid JSON. Do NOT include markdown code blocks or any other text.
   try {
     console.log(`🔍 Generating questions for Topic: ${topics}, Role: ${role}`);
     
-    let responseText = "";
-    try {
-      responseText = await chat(prompt, { temperature: 1.0, maxTokens: 8192, model: process.env.NVIDIA_FAST_MODEL || "nvidia/nemotron-3.5-super-vl-120b-a12b" });
-    } catch (e) {
-      console.error("❌ Nemotron API error:", e.message);
-      return res.status(e.status || 502).json({ error: "Nemotron API request failed", details: e.message });
+    // Models sometimes answer with broken JSON, so ask once more before giving up.
+    let parsed = null, problem = "";
+    for (const temperature of [0.8, 0.3]) {
+      let responseText = "";
+      try {
+        responseText = await chat(prompt, { temperature, maxTokens: 8192, model: process.env.NVIDIA_FAST_MODEL || "nvidia/nemotron-3.5-super-vl-120b-a12b" });
+      } catch (e) {
+        console.error("Nemotron API error:", e.message);
+        return res.status(502).json({ error: "The question writer is busy right now. Try again in a minute.", details: e.message });
+      }
+      try {
+        const answer = parseModelJson(responseText);
+        if (Array.isArray(answer.questions) && answer.questions.some((q) => q?.text)) { parsed = answer; break; }
+        problem = "no questions in the answer";
+      } catch (e) { problem = e.message; }
+      console.warn("Unusable question set:", problem, responseText.slice(0, 200));
     }
-    console.log("📝 Raw Nemotron response:", responseText.slice(0, 300));
-
-    const match = responseText.match(/\{[\s\S]*\}/);
-    
-    if (!match) {
-      console.error("❌ No JSON found in Nemotron response");
-      return res.status(400).json({ 
-        error: "Invalid response format from Nemotron", 
-        details: "Could not extract JSON from response",
-        rawResponse: responseText 
-      });
+    if (!parsed) {
+      return res.status(502).json({ error: "The questions came back garbled. Try again.", details: problem });
     }
-
-    const parsed = JSON.parse(match[0]);
-
-    if (!parsed.questions || parsed.questions.length === 0) {
-      console.error("❌ No questions in Nemotron response");
-      return res.status(400).json({ 
-        error: "No questions generated",
-        details: parsed 
-      });
-    }
+    parsed.questions = parsed.questions.filter((q) => q?.text).slice(0, 2);
 
     // Safeguard: keep only test cases that the model's own reference solution passes
     // in the sandbox, so generated problems cannot ship with wrong expected outputs.
@@ -219,20 +211,7 @@ Generate ONLY valid JSON. Do NOT include markdown code blocks.`;
       console.error("❌ Nemotron evaluation error:", e.message);
       return res.status(e.status || 502).json({ error: "Nemotron evaluation failed", details: e.message });
     }
-    console.log("📝 Raw evaluation response:", responseText);
-
-    const match = responseText.match(/\{[\s\S]*\}/);
-    
-    if (!match) {
-      console.error("❌ No JSON found in evaluation response");
-      return res.status(400).json({ 
-        error: "Invalid evaluation format", 
-        details: "Could not extract JSON",
-        rawResponse: responseText 
-      });
-    }
-
-    const evaluation = JSON.parse(match[0]);
+    const evaluation = parseModelJson(responseText);
 
     console.log(`✅ Code evaluated - Score: ${evaluation.score}/10`);
     

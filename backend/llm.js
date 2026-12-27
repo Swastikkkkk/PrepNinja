@@ -87,6 +87,33 @@ export async function chat(prompt, { system, temperature = 0.6, maxTokens = 4096
   throw last;
 }
 
+/** Reads the JSON object in a model's answer, repairing what models get wrong: raw line breaks and tabs
+ *  inside strings, backslashes that aren't escapes, and trailing commas. Throws when it still isn't JSON. */
+export function parseModelJson(text) {
+  const start = text.indexOf("{"), end = text.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("No JSON in the answer");
+  const raw = text.slice(start, end + 1);
+  try { return JSON.parse(raw); } catch { /* repair below */ }
+  let out = "", inString = false;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+    if (!inString) {
+      if (c === '"') inString = true;
+      if (c === "," && /^\s*[}\]]/.test(raw.slice(i + 1, i + 200))) continue;
+      out += c;
+    } else if (c === "\\") {
+      const next = raw[i + 1] ?? "";
+      const valid = /["\\/bfnrt]/.test(next) || (next === "u" && /^[0-9a-fA-F]{4}$/.test(raw.slice(i + 2, i + 6)));
+      out += valid ? c + next : "\\\\";
+      if (valid) i++;
+    } else if (c === "\n") out += "\\n";
+    else if (c === "\r") out += "\\r";
+    else if (c === "\t") out += "\\t";
+    else { if (c === '"') inString = false; out += c; }
+  }
+  return JSON.parse(out);
+}
+
 /** Speech-to-text for a WAV buffer with Nemotron omni (accepts audio input). */
 export async function transcribeWav(buffer) {
   if (!llmKey()) throw new Error("NEED_KEY");

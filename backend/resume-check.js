@@ -1,6 +1,6 @@
 import express from 'express';
 import multer from 'multer';
-import { requireKey, chat, LLM_MODEL } from './llm.js';
+import { requireKey, chat, parseModelJson, LLM_MODEL } from './llm.js';
 import { extractResumeText } from './resume-text.js';
 import fs from 'fs';
 import path from 'path';
@@ -111,20 +111,7 @@ Respond ONLY with JSON:
       console.log("✓ Received response from Nemotron");
       console.log("Response text length:", responseText.length);
 
-      // Parse the JSON response
-      let analysisResult;
-      try {
-        analysisResult = JSON.parse(responseText);
-      } catch (parseError) {
-        // If JSON parsing fails, try to extract JSON from response
-        const jsonMatch = responseText.match(/\{[\s\S]*\}/);
-        if (jsonMatch) {
-          analysisResult = JSON.parse(jsonMatch[0]);
-        } else {
-          console.error('Nemotron Response:', responseText);
-          throw new Error('Could not extract valid JSON from Nemotron response');
-        }
-      }
+      const analysisResult = parseModelJson(responseText);
 
       // Validate response structure
       const dims = analysisResult.dimensions || {};
