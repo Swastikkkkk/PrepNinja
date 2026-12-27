@@ -84,9 +84,10 @@ async function onWandbox(language, code, inputs) {
     });
     if (!r.ok) throw new Error(`Wandbox error ${r.status}: ${(await r.text()).slice(0, 200)}`);
     const j = await r.json();
+    const plain = (t) => (t || "").replace(/\/home\/wandbox\//g, "");
     const stdout = j.program_output || "", failed = String(j.status ?? "") !== "0";
-    const stderr = j.program_error || (j.signal ? `Stopped: ${j.signal}` : "");
-    const compiled = j.compiler_error || "";
+    const stderr = plain(j.program_error) || (j.signal ? `Stopped: ${j.signal}` : "");
+    const compiled = plain(j.compiler_error);
     return {
       language, engine: "wandbox",
       compile: compiled ? { stderr: compiled, code: failed && !stdout && !stderr ? 1 : 0 } : undefined,
