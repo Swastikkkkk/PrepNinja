@@ -51,7 +51,10 @@ export default function Coding() {
   const [finished, setFinished] = useState(false);
   const [index, setIndex] = useState(0);
   const [left, setLeft] = useState(seconds);
-  const [code, setCode] = useState(STARTER[language]);
+  // The editor owns its text. Passing it back on every render (the clock renders each second) can drop keys typed fast.
+  const code = useRef(STARTER[language]);
+  const [sheet, setSheet] = useState(0); // a new number gives a fresh editor
+  const clean = useCallback(() => { code.current = STARTER[language]; setSheet((n) => n + 1); }, [language]);
   const [output, setOutput] = useState<{ out: string; err: string } | null>(null);
   const [results, setResults] = useState<Result[] | null>(null);
   const [best, setBest] = useState<Record<number, { passed: number; total: number }>>({});
@@ -140,12 +143,12 @@ export default function Coding() {
     if (last) return finish();
     quiet();
     setIndex((i) => i + 1);
-    setCode(STARTER[language]);
+    clean();
     setOutput(null);
     setResults(null);
     setLeft(seconds);
     shownAt.current = Date.now();
-  }, [last, finish, quiet, language, seconds]);
+  }, [last, finish, quiet, clean, seconds]);
 
   useEffect(() => {
     if (!started || finished) return;
@@ -163,7 +166,7 @@ export default function Coding() {
     setStarted(true);
   };
 
-  const execute = (stdin = "") => api<Run>("/api/compile", { language: language === "cpp" ? "c++" : language, code, stdin }).then(outputOf);
+  const execute = (stdin = "") => api<Run>("/api/compile", { language: language === "cpp" ? "c++" : language, code: code.current, stdin }).then(outputOf);
 
   const run = async () => {
     setBusy("run");
@@ -180,7 +183,7 @@ export default function Coding() {
     const tests = q.tests;
     let done: Result[];
     try {
-      const { runs } = await api<{ runs: Run[] }>("/api/compile", { language: language === "cpp" ? "c++" : language, code, stdins: tests.map((t) => t.stdin) });
+      const { runs } = await api<{ runs: Run[] }>("/api/compile", { language: language === "cpp" ? "c++" : language, code: code.current, stdins: tests.map((t) => t.stdin) });
       done = tests.map((t, i) => {
         const { out, err } = outputOf(runs[i]);
         return { input: t.stdin, expected: t.expected, actual: out.trim() || err.trim() || "(nothing printed)", passed: tidy(out) === tidy(t.expected) };
@@ -346,14 +349,14 @@ export default function Coding() {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
               <span className="text-sm font-medium">{LANG[language]}</span>
               <div className="flex gap-2">
-                <Button variant="ghost" size="icon" className="size-9" aria-label="Reset the code" onClick={() => { setCode(STARTER[language]); setOutput(null); setResults(null); }}><RotateCcw /></Button>
+                <Button variant="ghost" size="icon" className="size-9" aria-label="Reset the code" onClick={() => { clean(); setOutput(null); setResults(null); }}><RotateCcw /></Button>
                 <Button variant="outline" className="h-9 px-4" onClick={run} disabled={!!busy}>{busy === "run" ? <Loader2 className="animate-spin" /> : <Play />} Run</Button>
                 <Button className="h-9 px-4" onClick={test} disabled={!!busy}>{busy === "test" ? <Loader2 className="animate-spin" /> : <Send />} Test</Button>
               </div>
             </div>
             <div className="h-[22rem] lg:h-[28rem]">
               <Editor
-                height="100%" language={language} value={code} onChange={(v) => setCode(v ?? "")} theme="ninja"
+                key={sheet} height="100%" language={language} defaultValue={STARTER[language]} onChange={(v) => { code.current = v ?? ""; }} theme="ninja"
                 beforeMount={(m) => m.editor.defineTheme("ninja", { base: "vs-dark", inherit: true, rules: [], colors: { "editor.background": "#0d0d0e", "editorGutter.background": "#0d0d0e", "editor.lineHighlightBorder": "#1c1c1f" } })}
                 options={{ fontSize: 14, minimap: { enabled: false }, scrollBeyondLastLine: false, automaticLayout: true, tabSize: 4, padding: { top: 14 }, overviewRulerLanes: 0 }}
                 loading={<Loader2 className="size-5 animate-spin text-muted-foreground" />}
