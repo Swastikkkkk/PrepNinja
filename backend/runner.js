@@ -37,7 +37,7 @@ function shape(language, j) {
   };
 }
 
-async function onJudge0(language, code, inputs, { limitMs = 25000, everyMs = 600 } = {}) {
+async function onJudge0(language, code, inputs, { limitMs = 15000, everyMs = 600 } = {}) {
   const id = LANG[language];
   const sent = await call("/submissions/batch?base64_encoded=true", {
     method: "POST",
@@ -77,9 +77,9 @@ async function onWandbox(language, code, inputs) {
   const compiler = await wandboxCompiler(language);
   // Wandbox saves Java as prog.java, where a public class called Main isn't allowed.
   const source = language === "java" ? code.replace(/\bpublic\s+(?=(?:final\s+)?class\b)/g, "") : code;
-  const one = async (stdin) => {
+  const ask = async (stdin) => {
     const r = await fetch(`${WANDBOX}/compile.json`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(25000),
+      method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(12000),
       body: JSON.stringify({ compiler, code: source, stdin: String(stdin ?? ""), save: false }),
     });
     if (!r.ok) throw new Error(`Wandbox error ${r.status}: ${(await r.text()).slice(0, 200)}`);
@@ -95,6 +95,8 @@ async function onWandbox(language, code, inputs) {
       metrics: { status: failed ? "Failed" : "Accepted", timeMs: null, memoryKb: null },
     };
   };
+  // A run now and then gets stuck in Wandbox's queue, and a second try goes straight through.
+  const one = (stdin) => ask(stdin).catch(() => ask(stdin));
   // A few at a time, to go easy on a free service.
   const out = [];
   for (let i = 0; i < inputs.length; i += 4) out.push(...await Promise.all(inputs.slice(i, i + 4).map(one)));

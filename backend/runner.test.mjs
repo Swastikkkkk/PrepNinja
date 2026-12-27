@@ -68,6 +68,17 @@ test("Wandbox takes over when Judge0 is down, on its newest stable compiler", as
   assert.equal(judge0, 1); // not asked again while it is down
 });
 
+test("a run that fails once on Wandbox is tried again", async (t) => {
+  let tries = 0;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (String(url).includes("judge0")) return new Response("", { status: 502 });
+    if (String(url).endsWith("list.json")) return json([{ language: "Python", name: "cpython-3.13.18" }]);
+    return ++tries === 1 ? new Response("busy", { status: 500 }) : json({ status: "0", program_output: "ok" });
+  });
+  const [r] = await runAll("python", "x", [""]);
+  assert.equal(r.run.stdout, "ok");
+});
+
 test("tests pasted into the problem text are cut out and kept", () => {
   const { text, tests } = splitTests('Question 1: Ratings\nFind the minimum.\n\nTests:\n{"stdin": "3 2\\n5 5 5\\n", "expected": "5 5\\n"}\n{"stdin": "a \\"b\\"", "expected": "c"}');
   assert.equal(text, "Ratings\nFind the minimum.");
