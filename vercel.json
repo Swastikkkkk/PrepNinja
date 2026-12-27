@@ -9,13 +9,6 @@
       }
     },
     {
-      "src": "preview/package.json",
-      "use": "@vercel/static-build",
-      "config": {
-        "distDir": "dist"
-      }
-    },
-    {
       "src": "backend/api/index.js",
       "use": "@vercel/node",
       "config": {
@@ -29,14 +22,6 @@
     {
       "src": "/api/(.*)",
       "dest": "/backend/api/index.js"
-    },
-    {
-      "src": "/next/(assets/.*|.*\\.[a-z0-9]+)",
-      "dest": "/preview/$1"
-    },
-    {
-      "src": "/next/?(.*)",
-      "dest": "/preview/index.html"
     },
     {
       "src": "/(assets/.*|.*\\.[a-z0-9]+)",
