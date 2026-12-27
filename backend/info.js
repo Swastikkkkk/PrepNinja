@@ -228,6 +228,18 @@ app.post("/api/compile", async (req, res) => {
 /**
  * GET /api/health
  */
+// Runs a one-line program, so a broken sandbox shows up here with its reason.
+app.get("/api/health/runner", async (_req, res) => {
+  const startedAt = Date.now();
+  try {
+    const [r] = await runAll("python", "print(int(input()) + 1)", ["1"]);
+    const ok = r.run.stdout.trim() === "2";
+    res.status(ok ? 200 : 502).json({ ok, ms: Date.now() - startedAt, status: r.metrics.status });
+  } catch (e) {
+    res.status(502).json({ ok: false, ms: Date.now() - startedAt, error: e.message });
+  }
+});
+
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok", timestamp: new Date().toISOString() });
 });
