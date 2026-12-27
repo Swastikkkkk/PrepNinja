@@ -63,7 +63,7 @@ export default function Resume() {
     return (
       <div className="mx-auto max-w-5xl px-5 py-12 md:py-16">
         <div className="flex flex-wrap items-end justify-between gap-5">
-          <PageHead title="Your resume report" text={`${file?.name || "Resume"}${role ? `, checked for ${role}` : ""}.`} />
+          <PageHead title="Your resume report" text={`${file?.name || "Resume"}${role ? `, checked for ${role}` : ""}`} />
           <Button variant="outline" onClick={() => { setReport(null); setFile(null); }}>Check another</Button>
         </div>
         <div className="mt-10 space-y-4">
