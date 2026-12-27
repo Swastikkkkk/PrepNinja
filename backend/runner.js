@@ -1,6 +1,6 @@
-// Runs code on Judge0 CE. The public server is free and needs no key; set JUDGE0_URL (and JUDGE0_KEY for
-// RapidAPI) to use another one. Submits a batch, then polls, because the public server no longer lets a
-// request wait for its result.
+// Runs code on Judge0 CE, or on Wandbox when Judge0 is down. Both public servers are free and need no key;
+// set JUDGE0_URL (and JUDGE0_KEY for RapidAPI) to use another Judge0. Judge0 gets a batch and is then polled,
+// because its public server no longer lets a request wait for the result.
 const LANG = { python: 71, java: 62, cpp: 54, "c++": 54, javascript: 63, c: 50 };
 const FIELDS = "token,stdout,stderr,compile_output,message,status,time,memory";
 
@@ -37,11 +37,8 @@ function shape(language, j) {
   };
 }
 
-/** Runs the same program once per input. Resolves to one result per input, in order. */
-export async function runAll(language, code, inputs, { limitMs = 25000, everyMs = 600 } = {}) {
-  const id = LANG[String(language).toLowerCase()];
-  if (!id) throw new Error(`Unsupported language: ${language}`);
-  if (!inputs.length) return [];
+async function onJudge0(language, code, inputs, { limitMs = 25000, everyMs = 600 } = {}) {
+  const id = LANG[language];
   const sent = await call("/submissions/batch?base64_encoded=true", {
     method: "POST",
     body: JSON.stringify({ submissions: inputs.map((stdin) => ({ language_id: id, source_code: enc(code), stdin: enc(stdin), cpu_time_limit: 5, memory_limit: 256000 })) }),
@@ -61,6 +58,70 @@ export async function runAll(language, code, inputs, { limitMs = 25000, everyMs 
     if (Date.now() > until) throw new Error("The code runner took too long to answer");
   }
 }
+
+const WANDBOX = "https://wandbox.org/api";
+const WANDBOX_NAME = { python: /^cpython-3\.\d+\.\d+$/, java: /^openjdk-/, cpp: /^gcc-\d+\.\d+\.\d+$/, "c++": /^gcc-\d+\.\d+\.\d+$/, javascript: /^nodejs-\d/ };
+const WANDBOX_LANG = { python: "Python", java: "Java", cpp: "C++", "c++": "C++", javascript: "JavaScript" };
+let compilers; // the list changes when Wandbox updates its versions, so it is read once per server start
+
+async function wandboxCompiler(language) {
+  compilers ||= fetch(`${WANDBOX}/list.json`, { signal: AbortSignal.timeout(10000) })
+    .then((r) => { if (!r.ok) throw new Error(`Wandbox error ${r.status}`); return r.json(); })
+    .catch((e) => { compilers = undefined; throw e; });
+  const names = (await compilers).filter((c) => c.language === WANDBOX_LANG[language] && WANDBOX_NAME[language]?.test(c.name)).map((c) => c.name);
+  if (!names.length) throw new Error(`Wandbox has no compiler for ${language}`);
+  return names.sort((a, b) => b.localeCompare(a, "en", { numeric: true }))[0];
+}
+
+async function onWandbox(language, code, inputs) {
+  const compiler = await wandboxCompiler(language);
+  // Wandbox saves Java as prog.java, where a public class called Main isn't allowed.
+  const source = language === "java" ? code.replace(/\bpublic\s+(?=(?:final\s+)?class\b)/g, "") : code;
+  const one = async (stdin) => {
+    const r = await fetch(`${WANDBOX}/compile.json`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(25000),
+      body: JSON.stringify({ compiler, code: source, stdin: String(stdin ?? ""), save: false }),
+    });
+    if (!r.ok) throw new Error(`Wandbox error ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    const j = await r.json();
+    const stdout = j.program_output || "", failed = String(j.status ?? "") !== "0";
+    const stderr = j.program_error || (j.signal ? `Stopped: ${j.signal}` : "");
+    const compiled = j.compiler_error || "";
+    return {
+      language, engine: "wandbox",
+      compile: compiled ? { stderr: compiled, code: failed && !stdout && !stderr ? 1 : 0 } : undefined,
+      run: { stdout, stderr, output: stdout + stderr, code: failed ? 1 : 0 },
+      metrics: { status: failed ? "Failed" : "Accepted", timeMs: null, memoryKb: null },
+    };
+  };
+  // A few at a time, to go easy on a free service.
+  const out = [];
+  for (let i = 0; i < inputs.length; i += 4) out.push(...await Promise.all(inputs.slice(i, i + 4).map(one)));
+  return out;
+}
+
+const SKIP_MS = 5 * 60 * 1000;
+let judge0DownUntil = 0;
+
+/** Runs the same program once per input. Resolves to one result per input, in order. */
+export async function runAll(lang, code, inputs, options) {
+  const language = String(lang).toLowerCase();
+  if (!LANG[language]) throw new Error(`Unsupported language: ${lang}`);
+  if (!inputs.length) return [];
+  let first;
+  if (Date.now() >= judge0DownUntil) {
+    try { return await onJudge0(language, code, inputs, options); }
+    catch (e) {
+      first = e.message;
+      judge0DownUntil = Date.now() + SKIP_MS;
+      console.warn("Judge0 is down, using Wandbox:", first.slice(0, 120));
+    }
+  }
+  try { return await onWandbox(language, code, inputs); }
+  catch (e) { throw new Error(first ? `${first.slice(0, 200)}; ${e.message}` : e.message); }
+}
+
+export const forgetOutages = () => { judge0DownUntil = 0; compilers = undefined; };
 
 const norm = (x) => String(x).replace(/\r/g, "").trim().split("\n").map((l) => l.trim().replace(/\s+/g, " ")).join("\n");
 export const sameOutput = (a, b) => norm(a) === norm(b);

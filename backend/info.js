@@ -234,7 +234,7 @@ app.get("/api/health/runner", async (_req, res) => {
   try {
     const [r] = await runAll("python", "print(int(input()) + 1)", ["1"]);
     const ok = r.run.stdout.trim() === "2";
-    res.status(ok ? 200 : 502).json({ ok, ms: Date.now() - startedAt, status: r.metrics.status });
+    res.status(ok ? 200 : 502).json({ ok, engine: r.engine, ms: Date.now() - startedAt, status: r.metrics.status });
   } catch (e) {
     res.status(502).json({ ok: false, ms: Date.now() - startedAt, error: e.message });
   }

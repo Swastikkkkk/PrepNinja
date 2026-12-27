@@ -1,7 +1,9 @@
-import test from "node:test";
+import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { runAll, sameOutput } from "./runner.js";
+import { runAll, sameOutput, forgetOutages } from "./runner.js";
 import { splitTests } from "./problems.js";
+
+beforeEach(forgetOutages);
 
 const b = (s) => Buffer.from(s).toString("base64");
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status });
@@ -37,9 +39,33 @@ test("a compile error is reported once, as a compile error", async (t) => {
   assert.equal(x.run.stderr, "");
 });
 
-test("a refusal carries the server's reason", async (t) => {
-  t.mock.method(globalThis, "fetch", async () => json({ error: "wait not allowed" }, 400));
-  await assert.rejects(runAll("python", "x", [""]), /400.*wait not allowed/);
+test("when both servers refuse, the error carries both reasons", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url) => json({ error: "no" }, String(url).includes("wandbox") ? 503 : 400));
+  await assert.rejects(runAll("python", "x", [""]), /Judge0 error 400.*Wandbox error 503/);
+});
+
+test("Wandbox takes over when Judge0 is down, on its newest stable compiler", async (t) => {
+  let judge0 = 0;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (String(url).includes("judge0")) { judge0++; return new Response("bad gateway", { status: 502 }); }
+    if (String(url).endsWith("list.json")) return json([
+      { language: "Java", name: "openjdk-jdk-21+35" }, { language: "Java", name: "openjdk-jdk-22+36" },
+      { language: "Python", name: "cpython-head" }, { language: "Python", name: "cpython-3.9.25" }, { language: "Python", name: "cpython-3.13.18" },
+    ]);
+    const body = JSON.parse(init.body);
+    if (body.compiler.startsWith("openjdk")) {
+      assert.equal(body.code, "class Main { public static void main(String[] a) {} }");
+      return json({ status: "1", compiler_error: "missing ;" });
+    }
+    assert.equal(body.compiler, "cpython-3.13.18");
+    return body.stdin === "bad" ? json({ status: "1", program_error: "ValueError" }) : json({ status: "0", program_output: body.stdin + "\n" });
+  });
+  const runs = await runAll("python", "print(input())", ["1", "bad", "3", "4", "5"]);
+  assert.deepEqual(runs.map((r) => r.run.stdout), ["1\n", "", "3\n", "4\n", "5\n"]);
+  assert.equal(runs[1].run.stderr, "ValueError");
+  const [java] = await runAll("java", "public class Main { public static void main(String[] a) {} }", [""]);
+  assert.deepEqual(java.compile, { stderr: "missing ;", code: 1 });
+  assert.equal(judge0, 1); // not asked again while it is down
 });
 
 test("tests pasted into the problem text are cut out and kept", () => {
