@@ -14,7 +14,7 @@ const Wait = () => <div className="min-h-[70dvh]" />;
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={import.meta.env.BASE_URL}>
       <Shell>
         <Suspense fallback={<Wait />}>
           <Routes>
