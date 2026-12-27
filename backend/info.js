@@ -4,6 +4,8 @@ import cors from "cors";
 import dotenv from "dotenv";
 import { pathToFileURL } from "url";
 import { llmKeyMiddleware, requireKey, chat, parseModelJson } from "./llm.js";
+import { runAll } from "./runner.js";
+import { checkProblem } from "./problems.js";
 dotenv.config();
 // Node 20+ has a global fetch.
 
@@ -15,11 +17,6 @@ app.use(express.json({ limit: "1mb" }));
 // ---------- CONFIG ----------
 
 
-// Use multiple Piston endpoints for fallback
-const PISTON_ENDPOINTS = [
-  "https://emkc.org/api/v2/piston/execute",
-  "https://piston.rocks/api/v2/execute"
-];
 // ----------------------------
 
 const TOPIC_GUIDES = {
@@ -72,6 +69,7 @@ REQUIREMENTS:
 INPUT/OUTPUT CONTRACT:
 - Every question reads ALL input from standard input and prints the answer to standard output.
 - Describe the exact input format and output format inside the question text.
+- Keep the test cases and the solution out of the question text. They go in their own fields only.
 - Provide 4 test cases (stdin and exact expected stdout) including at least one edge case.
 - Provide a correct reference solution in Python 3 that reads stdin and prints stdout.
 
@@ -88,6 +86,7 @@ RESPONSE FORMAT (JSON ONLY, NO MARKDOWN):
 Generate ONLY valid JSON. Do NOT include markdown code blocks or any other text.`;
 
   try {
+    const startedAt = Date.now();
     console.log(`🔍 Generating questions for Topic: ${topics}, Role: ${role}`);
     
     // Models sometimes answer with broken JSON, so ask once more before giving up.
@@ -112,27 +111,9 @@ Generate ONLY valid JSON. Do NOT include markdown code blocks or any other text.
     }
     parsed.questions = parsed.questions.filter((q) => q?.text).slice(0, 2);
 
-    // Safeguard: keep only test cases that the model's own reference solution passes
-    // in the sandbox, so generated problems cannot ship with wrong expected outputs.
-    // Run every reference check in parallel so the route fits serverless time limits.
-    const checked = await Promise.all(parsed.questions.map(async (q) => {
-      const tests = Array.isArray(q.tests) ? q.tests.slice(0, 8) : [];
-      const results = q.reference ? await Promise.all(tests.map(async (t) => {
-        try {
-          const out = await Promise.race([
-            execute("python", q.reference, String(t.stdin ?? "")),
-            new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 15000)),
-          ]);
-          return sameOutput(out.stdout, String(t.expected ?? "")) ? { stdin: String(t.stdin ?? ""), expected: String(t.expected ?? "").trim() } : null;
-        } catch (e) { console.warn("reference run failed:", e.message); return null; }
-      })) : [];
-      const valid = results.filter(Boolean);
-      return {
-        id: q.id, text: q.text,
-        difficulty: ["easy", "medium", "hard"].includes(q.difficulty) ? q.difficulty : "medium",
-        tests: valid, testsGenerated: tests.length, validated: valid.length >= 2,
-      };
-    }));
+    // Keep only the tests that the model's own solution passes in the sandbox, so no problem ships with a wrong
+    // expected output. A problem left with fewer than two gets new tests, if there is still time to write them.
+    const checked = await Promise.all(parsed.questions.map((q) => checkProblem(q, { mayRewrite: () => Date.now() - startedAt < 32000 })));
     console.log(`✅ Generated ${checked.length} questions for ${topics}; validated tests: ${checked.map((q) => `${q.tests.length}/${q.testsGenerated}`).join(", ")}`);
     return res.json({ questions: checked });
 
@@ -226,147 +207,21 @@ Generate ONLY valid JSON. Do NOT include markdown code blocks.`;
   }
 });
 
-// ---------- Judge0 (preferred when JUDGE0_URL is set) ----------
-// Self-hosted Judge0 CE: JUDGE0_URL=http://localhost:2358
-// RapidAPI:             JUDGE0_URL=https://judge0-ce.p.rapidapi.com  JUDGE0_KEY=<key>
-// Free public Judge0 CE by default; set JUDGE0_URL/JUDGE0_KEY for RapidAPI or self-hosted.
-const JUDGE0_URL = process.env.JUDGE0_URL || "https://ce.judge0.com";
-const JUDGE0_KEY = process.env.JUDGE0_KEY;
-const JUDGE0_LANG = { python: 71, java: 62, cpp: 54, "c++": 54, javascript: 63, c: 50 };
-
-async function runJudge0(language, code, stdin) {
-  const id = JUDGE0_LANG[language.toLowerCase()];
-  if (!id) throw new Error(`Unsupported language for Judge0: ${language}`);
-  const headers = { "Content-Type": "application/json" };
-  if (JUDGE0_KEY) {
-    headers["X-RapidAPI-Key"] = JUDGE0_KEY;
-    headers["X-RapidAPI-Host"] = new URL(JUDGE0_URL).host;
-  }
-  const r = await fetch(`${JUDGE0_URL}/submissions?base64_encoded=false&wait=true`, {
-    method: "POST", headers,
-    body: JSON.stringify({ language_id: id, source_code: code, stdin: stdin || "", cpu_time_limit: 5, memory_limit: 256000 }),
-  });
-  if (!r.ok) throw new Error(`Judge0 error ${r.status}: ${await r.text()}`);
-  const j = await r.json();
-  const stdout = j.stdout || "", stderr = j.stderr || "";
-  // Same shape the frontend already reads from Piston, plus execution metrics.
-  return {
-    language, engine: "judge0",
-    compile: j.compile_output ? { stderr: j.compile_output, code: 1 } : undefined,
-    run: { stdout, stderr, output: stdout + stderr, code: j.status?.id === 3 ? 0 : 1 },
-    metrics: { status: j.status?.description, timeMs: j.time ? Math.round(parseFloat(j.time) * 1000) : null, memoryKb: j.memory ?? null },
-  };
-}
-// ----------------------------------------------------------------
-
-const PISTON_LANG = {
-  python: { language: "python", version: "3.10.0", filename: "main.py" },
-  java: { language: "java", version: "15.0.2", filename: "Main.java" },
-  cpp: { language: "cpp", version: "10.2.0", filename: "main.cpp" },
-  "c++": { language: "cpp", version: "10.2.0", filename: "main.cpp" },
-  javascript: { language: "javascript", version: "15.10.6", filename: "main.js" },
-};
-
-// Runs code on Judge0 when configured, otherwise Piston. Returns { stdout, stderr, metrics }.
-async function execute(language, code, stdin) {
-  if (JUDGE0_URL) {
-    const j = await runJudge0(language, code, stdin);
-    return { stdout: j.run.stdout, stderr: j.run.stderr || j.compile?.stderr || "", metrics: j.metrics };
-  }
-  const rt = PISTON_LANG[language.toLowerCase()];
-  const r = await fetch(PISTON_ENDPOINTS[0], {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ language: rt.language, version: rt.version, files: [{ name: rt.filename, content: code }], stdin }),
-  });
-  if (!r.ok) throw new Error(`Piston error ${r.status}`);
-  const o = await r.json();
-  return { stdout: o.run?.stdout || "", stderr: o.run?.stderr || o.compile?.stderr || "", metrics: null };
-}
-
-const norm = (x) => String(x).replace(/\r/g, "").trim().split("\n").map((l) => l.trim().replace(/\s+/g, " ")).join("\n");
-const sameOutput = (a, b) => norm(a) === norm(b);
-
 /**
  * POST /api/compile
- * Body: { language: "python"|"java"|"cpp", code: string, stdin?: string }
- * ✅ FIXED: Better error handling & timeout
+ * Body: { language: "python"|"java"|"cpp", code, stdin? } for one run,
+ * or { language, code, stdins: [...] } for one run per input, answered as { runs: [...] }.
  */
 app.post("/api/compile", async (req, res) => {
+  const { language, code, stdin, stdins } = req.body || {};
+  if (!language || !code) return res.status(400).json({ error: "Missing language or code" });
+  const inputs = Array.isArray(stdins) ? stdins.slice(0, 10) : [stdin || ""];
   try {
-    const { language, code, stdin } = req.body || {};
-    
-    if (!language || !code) {
-      return res.status(400).json({ error: "Missing language or code" });
-    }
-
-    if (JUDGE0_URL) {
-      try {
-        return res.json(await runJudge0(language, code, stdin));
-      } catch (e) {
-        console.error("Judge0 failed, falling back to Piston:", e.message);
-      }
-    }
-
-   const langMap = {
-  python: { language: "python", version: "3.10.0", filename: "main.py" },
-  java: { language: "java", version: "15.0.2", filename: "Main.java" },
-  cpp: { language: "cpp", version: "10.2.0", filename: "main.cpp" },
-  "c++": { language: "cpp", version: "10.2.0", filename: "main.cpp" },
-  javascript: { language: "javascript", version: "15.10.6", filename: "main.js" }
-};
-
-
-    const runtime = langMap[language.toLowerCase()] || { 
-      language: language.toLowerCase(), 
-      version: "*", 
-      filename: "main.txt" 
-    };
-
-    const payload = {
-      language: runtime.language,
-      version: runtime.version,
-      files: [{ name: runtime.filename, content: code }],
-      stdin: stdin || "",
-    };
-
-    console.log(`⚙️ Compiling ${runtime.language}...`);
-
-    // ✅ Try with timeout
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000); // 10 second timeout
-
-    const r = await fetch(PISTON_ENDPOINTS[0], {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: controller.signal
-    });
-
-    clearTimeout(timeout);
-
-    if (!r.ok) {
-      const text = await r.text();
-      console.error("❌ Piston runner error:", r.status, text);
-      return res.status(r.status).json({ error: "Execution failed", details: `Piston API error: ${r.status}` });
-    }
-
-    const out = await r.json();
-    
-    console.log(`✅ Execution completed:`, {
-      language: out.language,
-      exitCode: out.run?.code,
-      hasStdout: !!out.run?.stdout,
-      hasStderr: !!out.run?.stderr
-    });
-
-    return res.json(out);
-
+    const runs = await runAll(language, code, inputs);
+    return res.json(Array.isArray(stdins) ? { runs } : runs[0]);
   } catch (err) {
-    console.error("❌ Compile error:", err && err.message ? err.message : err);
-    return res.status(500).json({ 
-      error: "Compile failed", 
-      details: String(err) 
-    });
+    console.error("Compile error:", err.message);
+    return res.status(502).json({ error: "The code runner is not answering. Try again in a moment.", details: err.message });
   }
 });
 

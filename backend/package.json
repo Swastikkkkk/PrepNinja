@@ -20,7 +20,7 @@
   "scripts": {
     "start": "node server.js",
     "start:code": "node info.js",
-    "test": "node --test engine/scoring.test.mjs llm.test.mjs"
+    "test": "node --test engine/scoring.test.mjs llm.test.mjs runner.test.mjs"
   },
   "optionalDependencies": {
     "firebase-admin": "^13.5.0"
