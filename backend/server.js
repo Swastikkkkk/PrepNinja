@@ -102,7 +102,8 @@ Requirements:
 - Keep each question one or two sentences, behavioural or scenario focused.
 - Cover different competencies (e.g. conflict, failure, ownership, leadership, ambiguity).
 `;
-      const out = await callLLM(prompt);
+      // If every model is down, the two general questions below still let the interview start.
+      const out = await callLLM(prompt).catch((e) => { console.error("generate-questions:", e.message); return ""; });
       const parts = out.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean).slice(0, n);
       if (parts.length >= Math.min(2, n)) {
         const questions = parts.map(q => ({ id: `q-${nanoid(6)}`, text: q }));

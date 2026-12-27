@@ -395,6 +395,7 @@ export default function Interview() {
 
   useEffect(() => {
     setTimeLeft(perQuestionSeconds);
+    if (questionsLoading || questions.length === 0) return; // the clock starts once there is a question to answer
     const id = setInterval(() => {
       setTimeLeft((t) => {
         if (t <= 1) { clearInterval(id); goNext(); return perQuestionSeconds; }
@@ -402,7 +403,7 @@ export default function Interview() {
       });
     }, 1000);
     return () => clearInterval(id);
-  }, [index, perQuestionSeconds]);
+  }, [index, perQuestionSeconds, questionsLoading, questions.length]);
 
   async function handleRun() {
     setRunning(true);

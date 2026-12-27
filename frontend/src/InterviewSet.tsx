@@ -2,12 +2,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-type GeneratedQuestion = {
-  id?: string;
-  text: string;
-  type?: string;
-};
-
 export default function InterviewSetup() {
   const [role, setRole] = useState("");
   const [topics, setTopics] = useState("arrays"); // Changed from fixed to selectable
@@ -54,13 +48,12 @@ export default function InterviewSetup() {
     };
   }, []);
 
-  const goToInterviewWith = (questions: GeneratedQuestion[]) => {
+  const openInterview = () => {
     navigate("/interview", {
       state: {
         role,
         language,
-        topic: topics, // ✅ Pass selected topic
-        questions: questions.slice(0, 2),
+        topic: topics,
         perQuestionSeconds: 60,
         mode: "coding-only",
         sequential: true,
@@ -81,93 +74,9 @@ export default function InterviewSetup() {
       return;
     }
 
+    // The interview page writes the questions, so this only opens it.
     setLoading(true);
-
-    try {
-      const res = await fetch("/api/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          role,
-          topics, // Sends selected topic to backend
-          language,
-          count: 2,
-        }),
-      });
-
-      let questions: GeneratedQuestion[] = [];
-
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.questions) && data.questions.length > 0) {
-          const codingQs = data.questions.filter(
-            (q: any) =>
-              q &&
-              typeof q === "object" &&
-              ((q.type && typeof q.type === "string" && q.type.toLowerCase().includes("code")) ||
-                (q.category && typeof q.category === "string" && q.category.toLowerCase().includes("code")) ||
-                (typeof q.text === "string" &&
-                  (q.text.toLowerCase().includes("implement") || q.text.toLowerCase().includes("write"))))
-          );
-
-          if (codingQs.length >= 2) {
-            questions = codingQs.slice(0, 2).map((q: any) => ({ text: q.text }));
-          } else {
-            questions = data.questions.slice(0, 2).map((q: any) =>
-              typeof q === "string" ? { text: q } : { text: q.text || JSON.stringify(q) }
-            );
-          }
-        } else if (data.generated_text && typeof data.generated_text === "string") {
-          const lines = data.generated_text
-            .split(/\r?\n/)
-            .map((l: string) => l.trim())
-            .filter(Boolean);
-          questions = lines.slice(0, 2).map((t: string) => ({ text: t }));
-        }
-      } else {
-        console.warn("Generate endpoint returned non-ok:", res.status);
-      }
-
-      if (questions.length < 2) {
-        questions = [
-          {
-            id: "fallback-1",
-            text:
-              language === "python"
-                ? "Write a function that reverses a string without using built-in reverse methods. Provide time and space complexity."
-                : "Write a function to reverse a string. Provide time and space complexity.",
-            type: "coding",
-          },
-          {
-            id: "fallback-2",
-            text:
-              language === "python"
-                ? "Given an array of integers, return indices of the two numbers such that they add up to a specific target. Implement with O(n) time."
-                : "Given an array of integers, return indices of two numbers that add up to a target. Aim for O(n) time.",
-            type: "coding",
-          },
-        ];
-      }
-
-      setLoading(false);
-      goToInterviewWith(questions);
-    } catch (err) {
-      console.error("Generate error:", err);
-      const fallback = [
-        { id: "fallback-1", text: "Implement kth_largest(nums, k) — return k-th largest element." },
-        { id: "fallback-2", text: "Design LRU Cache with fixed capacity; support get and put in O(1)." },
-      ];
-      setLoading(false);
-      goToInterviewWith(fallback);
-    }
-  };
-
-  const handleDebugOpen = () => {
-    const q = [
-      { id: "q1", text: "Implement kth largest element in an array (kth_largest(nums, k))." },
-      { id: "q2", text: "Design an LRU Cache with O(1) get/put." },
-    ];
-    goToInterviewWith(q);
+    openInterview();
   };
 
   return (

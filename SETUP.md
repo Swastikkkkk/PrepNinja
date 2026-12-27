@@ -10,6 +10,7 @@ Copy `backend/.env.example` to `backend/.env`. Only the first one is required.
 |---|---|---|
 | `NVIDIA_API_KEY` | Questions, scoring, resume checks. Free from [build.nvidia.com](https://build.nvidia.com) | AI features answer with an error |
 | `NVIDIA_MODEL` | Which Nemotron model to use | `nvidia/nemotron-3-ultra-550b-a55b` |
+| `NVIDIA_BACKUP_MODELS` | Models to try, in order, when the main one is down | Nemotron 3.5 Super VL, then Lightning |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Keeps the recorded answers | Only transcripts and scores are kept |
 | `DEEPGRAM_API_KEY` | Speech to text | Nemotron transcribes, or Gemini if `GEMINI_API_KEY` is set |
 | `MURF_API_KEY` | Recorded interviewer voice | The browser's own voice |
