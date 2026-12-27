@@ -1,99 +1,36 @@
-# HackX - Environment Setup Guide
+# Settings
 
-This guide will help you set up the required environment variables for the HackX project before running it.
+The [README](README.md#run-it-locally) has the steps to run PrepNinja. This page lists every setting.
 
-## 🔐 Security Notice
+## Backend
 
-**IMPORTANT:** Never commit `.env` files to Git. They are already included in `.gitignore` to prevent accidental commits of sensitive API keys.
+Copy `backend/.env.example` to `backend/.env`. Only the first one is required.
 
-## 📋 Prerequisites
+| Variable | What it does | Without it |
+|---|---|---|
+| `NVIDIA_API_KEY` | Questions, scoring, resume checks. Free from [build.nvidia.com](https://build.nvidia.com) | AI features answer with an error |
+| `NVIDIA_MODEL` | Which Nemotron model to use | `nvidia/nemotron-3-ultra-550b-a55b` |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Keeps the recorded answers | Only transcripts and scores are kept |
+| `DEEPGRAM_API_KEY` | Speech to text | Nemotron transcribes, or Gemini if `GEMINI_API_KEY` is set |
+| `MURF_API_KEY` | Recorded interviewer voice | The browser's own voice |
+| `JUDGE0_URL`, `JUDGE0_KEY` | Your own Judge0 server, or Judge0 on RapidAPI | The public `ce.judge0.com` |
+| `SCORING_MODE` | `tuned`, `paper` or `bkt` | `tuned` |
+| `SUPABASE_URL`, `SUPABASE_KEY` | Stores attempts and profiles in a Supabase table named `pn_rows` | JSON files in `backend/` |
+| `FIREBASE_SERVICE_ACCOUNT` | Stores engine profiles in Firestore. A JSON string or a file path | Supabase or JSON files |
+| `PORT` | Backend port | `8080` |
 
-You'll need to obtain API keys from the following services:
+## Frontend
 
-1. **Cloudinary** (for media storage) - https://cloudinary.com
-2. **NVIDIA Nemotron** (for AI features, free key) - https://build.nvidia.com
-3. **Deepgram** (for speech-to-text) - https://deepgram.com
-4. **Murf AI** (for text-to-speech) - https://murf.ai
-5. **JDoodle** (optional, for code compilation) - https://www.jdoodle.com/compiler-api
+| Variable | What it does | Without it |
+|---|---|---|
+| `VITE_API_URL` | Backend address, in `frontend/.env` | `http://localhost:8080` |
 
-## 🚀 Setup Instructions
+No API key belongs in the frontend. Every key stays on the backend.
 
-### 1. Frontend Setup (hackx folder)
+## If something doesn't work
 
-```bash
-cd hackx
-cp ../.env.example .env
-```
+- **"AI is not configured on the server":** `NVIDIA_API_KEY` is missing from `backend/.env`. Add it and restart the backend.
+- **The page can't reach the API:** check that the backend is running on the address in `VITE_API_URL`.
+- **No camera or microphone:** browsers allow them only on `localhost` or over HTTPS.
 
-Edit the `.env` file and add your API keys:
-- `VITE_MURF_API_KEY` - Your Murf AI API key
-- `VITE_JDOODLE_CLIENT_ID` - (Optional) Your JDoodle client ID
-- `VITE_JDOODLE_CLIENT_SECRET` - (Optional) Your JDoodle client secret
-
-### 2. Backend Setup (backend folder)
-
-```bash
-cd backend
-cp .env.example .env
-```
-
-Edit the `.env` file and add your API keys:
-- `CLOUDINARY_CLOUD_NAME` - Your Cloudinary cloud name
-- `CLOUDINARY_API_KEY` - Your Cloudinary API key
-- `CLOUDINARY_API_SECRET` - Your Cloudinary API secret
-- `NVIDIA_API_KEY` - Your NVIDIA API key (nvapi-...)
-- `DEEPGRAM_API_KEY` - Your Deepgram API key
-- `PORT` - Server port (default: 8080)
-
-## 🧪 Testing Your Setup
-
-### Frontend
-```bash
-cd hackx
-npm install
-npm run dev
-```
-
-### Backend
-```bash
-cd backend
-npm install
-node server.js
-```
-
-If you see any errors about missing API keys, double-check your `.env` files.
-
-## 📁 Project Structure
-
-```
-HackX/
-├── .env                    # Frontend environment variables (DO NOT COMMIT)
-├── .env.example            # Frontend environment template (safe to commit)
-├── .gitignore             # Git ignore rules
-├── hackx/                 # Frontend React application
-│   └── .gitignore
-├── backend/               # Backend Express server
-│   ├── .env              # Backend environment variables (DO NOT COMMIT)
-│   ├── .env.example      # Backend environment template (safe to commit)
-│   └── .gitignore
-└── SETUP.md              # This file
-```
-
-## ⚠️ Common Issues
-
-1. **"API key not found" errors**: Make sure you've created the `.env` files and added all required keys
-2. **CORS errors**: Ensure your backend is running on the correct port
-3. **Upload failures**: Check that the `backend/uploads/` directory exists
-
-## 🤝 Contributing
-
-When contributing to this project:
-1. Never commit your `.env` files
-2. Update `.env.example` files if you add new environment variables
-3. Document any new API requirements in this guide
-
-## 📝 Notes
-
-- The `.env` files are already in `.gitignore` and will not be tracked by Git
-- Always use `.env.example` as a template for required environment variables
-- Keep your API keys private and never share them publicly
+`.env` files are in `.gitignore`. Never commit one.
