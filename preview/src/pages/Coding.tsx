@@ -30,6 +30,12 @@ const outputOf = (r: Run) => ({
   err: r.run?.stderr || r.compile?.stderr || (r.compile?.code ? r.compile?.output : "") || (r.run?.code ? `The program ended with exit code ${r.run.code}.` : ""),
 });
 
+/** The first line of a problem is its name when it is short enough to be one. */
+const split = (text: string) => {
+  const [first, ...rest] = text.replace(/^\s*Question\s*\d+\s*[:.]\s*/i, "").trim().split("\n");
+  return first.length <= 80 && rest.length && !/[.?]$/.test(first.trim()) ? { title: first.trim(), body: rest.join("\n").trim() } : { title: "", body: [first, ...rest].join("\n") };
+};
+
 export default function Coding() {
   const state = (useLocation().state || {}) as NavState;
   const navigate = useNavigate();
@@ -171,16 +177,20 @@ export default function Coding() {
     if (!q.tests?.length) return say("This problem came without tests. Run your code and check the output yourself.");
     setBusy("test");
     setOutput(null);
-    const done: Result[] = [];
-    for (const t of q.tests) {
-      try {
-        const { out, err } = await execute(t.stdin);
-        done.push({ input: t.stdin, expected: t.expected, actual: out.trim() || err.trim() || "(nothing printed)", passed: tidy(out) === tidy(t.expected) });
-      } catch (e) {
-        done.push({ input: t.stdin, expected: t.expected, actual: (e as Error).message, passed: false });
-      }
-      setResults([...done]);
+    const tests = q.tests;
+    let done: Result[];
+    try {
+      const { runs } = await api<{ runs: Run[] }>("/api/compile", { language: language === "cpp" ? "c++" : language, code, stdins: tests.map((t) => t.stdin) });
+      done = tests.map((t, i) => {
+        const { out, err } = outputOf(runs[i]);
+        return { input: t.stdin, expected: t.expected, actual: out.trim() || err.trim() || "(nothing printed)", passed: tidy(out) === tidy(t.expected) };
+      });
+    } catch (e) {
+      // The runner failed, not the code, so this doesn't count as an attempt.
+      setOutput({ out: "", err: (e as Error).message });
+      return setBusy("");
     }
+    setResults(done);
     const passed = done.filter((r) => r.passed).length;
     setBest((b) => ({ ...b, [index]: { passed: Math.max(passed, b[index]?.passed || 0), total: done.length } }));
     engine.logAttempt({ topic, difficulty: q.difficulty || "medium", testsPassed: passed, testsTotal: done.length, timeMs: Date.now() - shownAt.current, source: "coding-round" })
@@ -261,7 +271,7 @@ export default function Coding() {
         <div className="mt-8 space-y-3">
           {questions.map((x, i) => (
             <Card key={i} className="flex items-start justify-between gap-4">
-              <p className="line-clamp-2 text-[15px] leading-relaxed">{x.text}</p>
+              <p className="line-clamp-2 text-[15px] leading-relaxed">{split(x.text).title || x.text}</p>
               {best[i] ? <Badge tone={best[i].passed === best[i].total ? "good" : "warn"} className="shrink-0 tabular-nums">{best[i].passed}/{best[i].total} tests</Badge> : <Badge className="shrink-0">Not tested</Badge>}
             </Card>
           ))}
@@ -280,6 +290,7 @@ export default function Coding() {
     );
   }
 
+  const { title, body } = split(q.text);
   return (
     <div className="mx-auto max-w-[90rem] px-4 py-4 md:px-6">
       <div aria-live="polite" className="pointer-events-none fixed inset-x-0 top-20 z-50 flex justify-center px-4">
@@ -301,7 +312,8 @@ export default function Coding() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <div className="space-y-4">
           <Card>
-            <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{q.text}</p>
+            {title && <h1 className="mb-3 text-lg font-semibold tracking-tight">{title}</h1>}
+            <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{body}</p>
             {q.tests?.[0] && (
               <div className="mt-5 grid gap-3 sm:grid-cols-2">
                 {[["Input", q.tests[0].stdin], ["Expected output", q.tests[0].expected]].map(([k, v]) => (
