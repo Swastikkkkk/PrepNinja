@@ -217,7 +217,10 @@ app.post("/api/flag-suspicious", async (req, res) => {
 // ----------------------------
 // Admin: list attempts
 // ----------------------------
+// Answers belong to the people who gave them, so this list needs ADMIN_TOKEN and is off without one.
 app.get("/api/admin/attempts", async (req, res) => {
+  const token = process.env.ADMIN_TOKEN;
+  if (!token || req.get("x-admin-token") !== token) return res.status(403).json({ error: "Not allowed" });
   try {
     const arr = await listRows("attempts");
     arr.sort((a, b) => (b.uploadedAt || "").localeCompare(a.uploadedAt || ""));
