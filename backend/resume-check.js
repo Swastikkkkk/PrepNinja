@@ -87,6 +87,11 @@ Rate the resume below on each dimension from 0.0 to 1.0:
 
 Also list the role-relevant keywords found in the resume and important ones that are missing.
 
+Rules for the tips:
+- Never make up a fact or a figure for the candidate. Where a number would help, leave a blank such as [X%] for them to fill in.
+- Suggest a skill only if they have it, for example "Add CI/CD if you have used it".
+- A graduation date in the future is normal for a student. Don't call it a problem.
+
 Respond ONLY with JSON:
 {
   "dimensions": {"keyword_coverage": 0.0, "section_completeness": 0.0, "formatting_compliance": 0.0, "achievement_quantification": 0.0, "action_verbs": 0.0},
